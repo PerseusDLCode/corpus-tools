@@ -155,6 +155,28 @@ PLAIN = {"quote", "cit", "mentioned", "title", "lb", "gap", "head", "p"}
 # and the @n is dropped. The surnames are the distinct such @n values of the P4.
 NAME_N_RE = re.compile(r"[A-Z]+")
 
+# A bibl with no @n that cites a work by its author's possessive ("Nares's Gloss.",
+# "Todd's Johnson's Dict.") gets that author's name wrapped in <author corresp>
+# as well. The match is a capitalised word (or one of the listed full names)
+# directly followed by 's or '; the 's stays outside the <author>. Matches that
+# are not people are listed here (reviewed against every candidate in the Dyce P4).
+POSSESSIVE_FULL_NAMES = ["Ulpian Fulwel", "John Davies", "John Heywood", "Thomas Heywood", "Mrs. Sheridan", "Du Cange"]
+POSSESSIVE_NOT_AUTHORS = {
+    "Winter": "The Winter's Tale",
+    "Paul": "St. Paul's",
+    "Calf": "Calf's-skin (a quoted headword)",
+}
+POSSESSIVE_RE = re.compile(
+    r"(?<![\w.])(" + "|".join(re.escape(n) for n in POSSESSIVE_FULL_NAMES) + r"|[A-Z][a-z][\w\-]*)(?=['\u2019]s?\b)"
+)
+
+
+def name_slug(name: str) -> str:
+    """Pointer target for a printed name: "Du Cange" -> "du-cange"."""
+    n = re.sub(r"^Mrs\. ", "", name).lower()
+    return re.sub(r"[^a-z0-9]+", "-", n).strip("-")
+
+
 # Corrections to the P4's text, as (old, new, why); each old must occur once.
 # These are the only places the output's words differ from the P4's.
 RAW_FIXES: dict[str, list[tuple[str, str, str]]] = {
@@ -195,6 +217,9 @@ class Stats:
     ids_minted: list[tuple[str, str, str]] = field(default_factory=list)  # (key, xml:id, why)
     cit_fixes: list[tuple[str, str, str]] = field(default_factory=list)  # (entry key, action, loose text)
     names: Counter[str] = field(default_factory=Counter)  # surname -> <author> elements made
+    poss_names: Counter[str] = field(default_factory=Counter)  # possessive name -> <author> elements made
+    poss_bibls: int = 0
+    poss_skipped: Counter[str] = field(default_factory=Counter)  # POSSESSIVE_NOT_AUTHORS matches
     name_bibls: int = 0
     raw_fixes: list[tuple[str, str]] = field(default_factory=list)  # (old, why)
 
@@ -219,7 +244,7 @@ def _add_text(el: etree._Element, s: str | None) -> None:
 class Converter:
     def __init__(self, entry_ids: dict[etree._Element, tuple[str, str, str]], names: set[str] | None = None):
         self.entry_ids = entry_ids  # P4 entryFree -> (n, xml:id, why)
-        self.name_re = re.compile(r"\b(?:" + "|".join(sorted(names or (), key=len, reverse=True)) + r")\b") if names else None
+        self.name_re = re.compile(r"\b(" + "|".join(sorted(names or (), key=len, reverse=True)) + r")\b") if names else None
         self.stats = Stats()
         self.entry_key = ""
 
@@ -331,47 +356,61 @@ class Converter:
             for el in made:
                 new.append(el)
             made[-1].tail = child.tail
-        if name_bibl:
-            self._wrap_names(new)
+        if tag == "bibl":
+            if name_bibl and self.name_re is not None:
+                if self._wrap_names(new, self.name_re, self.stats.names):
+                    self.stats.name_bibls += 1
+            elif "n" not in new.attrib and self._wrap_names(new, POSSESSIVE_RE, self.stats.poss_names):
+                self.stats.poss_bibls += 1
         return new
 
-    def _wrap_names(self, bibl: etree._Element) -> None:
-        """Wrap each known surname in the bibl's own text in <author corresp>."""
-        if self.name_re is None:
-            return
-        self.stats.name_bibls += 1
+    def _wrap_names(self, bibl: etree._Element, rx: re.Pattern[str], counter: Counter[str]) -> bool:
+        """Wrap each match of rx (group 1 = the name) in the bibl's own text
+        and the tails of its children in <author corresp="#slug">."""
+        skip = POSSESSIVE_NOT_AUTHORS if rx is POSSESSIVE_RE else {}
 
         def authors(text: str | None) -> tuple[str | None, list[etree._Element]]:
             if not text:
                 return text, []
             out: list[etree._Element] = []
-            pos, lead = 0, None
-            for m in self.name_re.finditer(text):
-                if not out and lead is None:
-                    lead = text[: m.start()]
-                elif out:
-                    out[-1].tail = text[pos : m.start()]
-                a = etree.Element(q("author"), corresp="#" + m.group(0).lower())
-                a.text = m.group(0)
-                self.stats.names[m.group(0)] += 1
+            pos, lead = 0, ""
+            for m in rx.finditer(text):
+                name = m.group(1)
+                if name in skip:
+                    self.stats.poss_skipped[name] += 1
+                    continue
+                if not out:
+                    lead = text[: m.start(1)]
+                else:
+                    out[-1].tail = text[pos : m.start(1)]
+                a = etree.Element(q("author"), corresp="#" + name_slug(name))
+                a.text = name
+                counter[name] += 1
                 out.append(a)
-                pos = m.end()
+                pos = m.end(1)
             if out:
                 out[-1].tail = text[pos:]
                 return lead, out
             return text, []
 
+        done = False
         lead, auths = authors(bibl.text)
-        bibl.text = lead or None
-        for i, a in enumerate(auths):
-            bibl.insert(i, a)
+        if auths:
+            bibl.text = lead or None
+            for i, a in enumerate(auths):
+                bibl.insert(i, a)
+            done = True
         for child in [c for c in bibl if c.tag != q("author")]:
             lead, auths = authors(child.tail)
+            if not auths:
+                continue
+            done = True
             child.tail = lead or None
             prev = child
             for a in auths:
                 prev.addnext(a)
                 prev = a
+        return done
 
 
 def assign_entry_ids(entries: list[etree._Element]) -> dict[etree._Element, tuple[str, str, str]]:

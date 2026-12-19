@@ -10,6 +10,7 @@ from pathlib import Path
 from lxml import etree
 
 import lexicon_p4 as L
+from lexicon_p4 import POSSESSIVE_NOT_AUTHORS
 
 
 def _table(header: list[str], rows: list[list[object]]) -> str:
@@ -152,6 +153,15 @@ def write_report(
     sec.append(_table(["surname", "<author>"], [[n, c] for n, c in stats.names.most_common()]))
     sec.append("\n=sere=: =(SINGER=, =, after=, =DOUCE)= were two bibls and loose text in a =<cit>=; now one "
                "=<bibl>(<author>SINGER</author>, after <author>DOUCE</author>)</bibl>= (action =merge= below).\n")
+    sec.append("** Authors cited by possessive: =<bibl>Nares's <title>Gloss.</title></bibl>=\n"
+               f"{stats.poss_bibls} =<bibl>= without =@n= name an author in the possessive. The name (not the ='s=) is wrapped in "
+               f"=<author corresp=\"#slug\">= ({sum(stats.poss_names.values())} =<author>=, {len(stats.poss_names)} names); the slug is the printed name "
+               "lower-cased (=Du Cange= → =#du-cange=, =John Heywood= → =#john-heywood=, so a bare =Heywood= does not point at either). "
+               "A bare surname and the capitalised attribution of the same person share a slug (=Johnson's Dict.= and =JOHNSON=). "
+               "Only the bibl's own text is searched, not =<title>=. Matches that are not people, and so left alone: "
+               + "; ".join(f"=~{n}~= ({w}; {stats.poss_skipped[n]})" for n, w in POSSESSIVE_NOT_AUTHORS.items()) + ".\n")
+    sec.append(_table(["printed name", "slug", "<author>"], [[n, L.name_slug(n), c] for n, c in stats.poss_names.most_common()]))
+    sec.append("")
     sec.append("** Corrections to the P4's words\n" + (
         "\n".join(f"- =~{o}~= — {w}" for o, w in stats.raw_fixes) or "none") + "\n")
     sec.append("** Structure\n- =<group>= of two =<text>=: one =<body>=; the two =<div0>= dropped; "

@@ -27,6 +27,7 @@ P4 = """<!DOCTYPE TEI.2 PUBLIC "-//TEI P4//DTD Main DTD Driver File//EN" "x.dtd"
 <entryFree n="2" opt="n" type="main" key="ab&aelig;"><orth id="id2">ab</orth>two</entryFree>
 <entryFree n="3" opt="n" type="main" key="it's"><orth id="id3">it</orth>three <cit><quote>q1</quote> which is explained <quote>q2</quote><bibl>B</bibl></cit></entryFree>
 <entryFree n="7" opt="n" type="main" key="ed"><orth id="id7">e</orth>seven <cit><quote>q</quote> <bibl n="JOHNSON">(JOHNSON</bibl> and <bibl n="MALONE">MALONE)</bibl></cit></entryFree>
+<entryFree n="8" opt="n" type="main" key="poss"><orth id="id8">p</orth>eight <cit><quote>q</quote> <bibl>(Nares's <title>Gloss.</title></bibl></cit> <bibl>Du Cange's <title>Gloss.</title> and The Winter's Tale</bibl></entryFree>
 <entryFree n="4" opt="n" type="main" key="dup"><orth id="id4">d</orth>four</entryFree>
 <entryFree n="5" opt="n" type="main" key="dup"><orth id="id5">d</orth>five</entryFree>
 </div1></div0></body></text>
@@ -144,3 +145,12 @@ def test_editor_bibls_become_authors(made):
     assert [(a.get("corresp"), a.text) for a in e.iter(L.q("author"))] == [("#johnson", "JOHNSON"), ("#malone", "MALONE")]
     assert made.stats.names == {"JOHNSON": 1, "MALONE": 1}
     assert [b.get("n") for b in t.iter(L.q("bibl")) if b.get("n")] == ["shak. x 1.1"]
+
+
+def test_possessive_authors(made):
+    t = tei(made)
+    e = [x for x in t.iter(L.q("entryFree")) if x.get("n") == "poss"][0]
+    assert [(a.get("corresp"), a.text, a.tail) for a in e.iter(L.q("author"))] == [
+        ("#nares", "Nares", "'s "), ("#du-cange", "Du Cange", "'s ")]
+    assert made.stats.poss_skipped == {"Winter": 1}  # The Winter's Tale is not an author
+    assert made.stats.poss_bibls == 2

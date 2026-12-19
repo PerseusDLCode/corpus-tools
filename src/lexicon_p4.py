@@ -18,6 +18,7 @@ converter walked).
 from __future__ import annotations
 
 import hashlib
+import html
 import html.entities
 import re
 import subprocess
@@ -130,6 +131,30 @@ def space_regs(resolved: str) -> tuple[str, int]:
     return re.sub(r'<reg\s+orig="([^"]*)"\s*/>', sub, resolved), n
 
 
+HEADWORD_NO_SPACE_BEFORE = ",.;:!?)]"
+
+
+def space_headwords(resolved: str) -> tuple[str, list[str]]:
+    """The P4 runs the definition onto the headword (``<orth>abate</orth>to lower``).
+    Insert one space after </orth> unless the next character (markup skipped)
+    is whitespace or closing punctuation. Returns (text, keys of the entries
+    that got a space)."""
+    out: list[str] = []
+    keys: list[str] = []
+    pos = 0
+    for m in re.finditer(r"</orth>", resolved):
+        nxt = re.compile(r"(?:<[^<>]*>)*").match(resolved, m.end())
+        c = resolved[nxt.end(): nxt.end() + 1]
+        if c and not c.isspace() and c not in HEADWORD_NO_SPACE_BEFORE:
+            out.append(resolved[pos: m.end()] + " ")
+            pos = m.end()
+            start = resolved.rfind("<entryFree", 0, m.start())
+            km = re.compile(r'\bkey="([^"]*)"').search(resolved, start, resolved.index(">", start))
+            keys.append(html.unescape(km.group(1)) if km else "?")
+    out.append(resolved[pos:])
+    return "".join(out), keys
+
+
 def parse(text: str) -> etree._Element:
     parser = etree.XMLParser(load_dtd=False, resolve_entities=False, no_network=True, remove_comments=False)
     return etree.fromstring(text.encode("utf-8"), parser)
@@ -142,7 +167,7 @@ def parse(text: str) -> etree._Element:
 ATTR_RULES: dict[str, dict[str, str]] = {
     "orth": {"id": "drop", "opt": "drop", "extent": "drop"},
     "bibl": {"n": "bibl-n"},
-    "pb": {"n": "keep"},
+    "pb": {"n": "part.page"},
     "hi": {"rend": "keep"},
     "div1": {"type": "keep", "n": "keep", "org": "drop", "sample": "drop"},
     "entryFree": {"n": "drop", "opt": "drop", "type": "drop", "key": "special"},
@@ -215,6 +240,7 @@ class Stats:
     attr_dispositions: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     reg_expansions: list[tuple[str, str, str]] = field(default_factory=list)  # (entry key, parent, orig)
     regs_spaced: int = 0
+    headword_space_keys: list[str] = field(default_factory=list)  # entries given a space after </orth>
     ids_from_key: int = 0
     ids_minted: list[tuple[str, str, str]] = field(default_factory=list)  # (key, xml:id, why)
     cit_fixes: list[tuple[str, str, str]] = field(default_factory=list)  # (entry key, action, loose text)
@@ -249,6 +275,7 @@ class Converter:
         self.name_re = re.compile(r"\b(" + "|".join(sorted(names or (), key=len, reverse=True)) + r")\b") if names else None
         self.stats = Stats()
         self.entry_key = ""
+        self.part = 0  # 1-based number of the P4 <text> being converted; 0 when the P4 has only one
 
     def conv(self, src: etree._Element, parent_tag: str = "") -> list[etree._Element]:
         new = self._conv(src, parent_tag)
@@ -318,6 +345,8 @@ class Converter:
                 self.stats.attr_dispositions[(tag, name, how)] += 1
             if how == "keep":
                 new.set(name, val)
+            elif how == "part.page":
+                new.set(name, f"{self.part}.{val}" if self.part else val)
             elif how == "bibl-n":
                 if NAME_N_RE.fullmatch(val):
                     self.stats.attr_dispositions[(tag, name, "name")] += 1
@@ -415,34 +444,45 @@ class Converter:
         return done
 
 
-def assign_entry_ids(entries: list[etree._Element]) -> dict[etree._Element, tuple[str, str, str]]:
-    """P4 @key -> (@n, @xml:id, why-minted-or-empty).
+def derive_id(key: str) -> str:
+    """An XML name made from a P4 @key: whitespace becomes a hyphen, characters
+    an XML name cannot hold are dropped, runs of hyphens collapse, and leading
+    and trailing hyphens go ("abortive pride" -> "abortive-pride",
+    "accomplish'd" -> "accomplishd", "adversity!" -> "adversity")."""
+    s = re.sub(r"\s+", "-", key)
+    s = "".join(c for c in s if re.fullmatch(f"[{_NAME_CHAR}]", c))
+    return re.sub(r"-{2,}", "-", s).strip("-")
 
-    The key becomes @xml:id when it is a valid, unique XML name. Otherwise
-    the id is the entry's P4 orth/@id (``id3063``), the P4's own identifier.
+
+def assign_entry_ids(entries: list[etree._Element]) -> dict[etree._Element, tuple[str, str, str]]:
+    """P4 @key -> (@n, @xml:id, why-derived-or-empty).
+
+    The key is the @xml:id when it is a valid XML name and the first entry to
+    hold it. Otherwise the id is derive_id(key), and a clash with an id already
+    given gets -2, -3, ... in document order. A derived id may not equal any
+    entry's key. orth/@id plays no part.
     """
     keys = [e.get("key") or "" for e in entries]
-    counts = Counter(keys)
-    minted_ids = {}
-    for e in entries:
-        orth = e.find("orth")
-        oid = orth.get("id") if orth is not None else None
-        if not oid or not NCNAME_RE.fullmatch(oid):
-            raise ConversionError(f"entry {e.get('key')!r}: no usable orth/@id to mint from")
-        minted_ids[e] = oid
-    if len(set(minted_ids.values())) != len(entries):
-        raise ConversionError("orth/@id values are not unique")
-    taken = set(minted_ids.values())
-    out = {}
-    for e, key in zip(entries, keys):
-        if counts[key] > 1:
-            out[e] = (key, minted_ids[e], "duplicate key")
-        elif not NCNAME_RE.fullmatch(key):
-            out[e] = (key, minted_ids[e], "key is not a valid XML name")
-        elif key in taken:
-            raise ConversionError(f"key {key!r} collides with a minted id")
-        else:
+    all_keys = set(keys)
+    taken: set[str] = set()
+    out: dict[etree._Element, tuple[str, str, str]] = {}
+    for e, key in zip(entries, keys):  # a valid key keeps its own name (first holder)
+        if NCNAME_RE.fullmatch(key) and key not in taken:
+            taken.add(key)
             out[e] = (key, key, "")
+    for e, key in zip(entries, keys):
+        if e in out:
+            continue
+        base = derive_id(key)
+        if not NCNAME_RE.fullmatch(base):
+            raise ConversionError(f"entry {key!r}: no valid XML name can be derived (got {base!r})")
+        cand, n = base, 1
+        while cand in taken or (cand in all_keys and cand != key):
+            n += 1
+            cand = f"{base}-{n}"
+        taken.add(cand)
+        out[e] = (key, cand, "duplicate key, numbered" if NCNAME_RE.fullmatch(key) else
+                  "derived from key" + (", numbered" if n > 1 else ""))
     return out
 
 
@@ -569,6 +609,7 @@ def _build_body(p4: etree._Element, conv: Converter, urn: str) -> etree._Element
     parts: list[etree._Element] = []
     for i, text in enumerate(texts, 1):
         if len(texts) > 1:
+            conv.part = i
             ms = etree.Element(q("milestone"), unit="part", type="part", n=roman(i))
             parts.append(ms)
         for b in text.findall("body"):
@@ -585,6 +626,10 @@ def _build_body(p4: etree._Element, conv: Converter, urn: str) -> etree._Element
                     parts.extend(conv.conv(c))
     for el in parts:
         body.append(el)
+    pbs = [pb.get("n") for pb in body.iter(q("pb"))]
+    dup = sorted(n for n, c in Counter(pbs).items() if c > 1)
+    if dup:
+        raise ConversionError(f"<pb n> not unique: {dup[:10]}")
     # whitespace around the structural elements only; entry content is the P4's own
     body.text = "\n    "
     for el in body:
@@ -611,6 +656,7 @@ def convert(
             raise ConversionError(f"RAW_FIXES: {old!r} occurs {resolved.count(old)} times, expected 1")
         resolved = resolved.replace(old, new_)
         raw_fixes.append((old, why))
+    resolved, headword_keys = space_headwords(resolved)
     p4 = parse(resolved)
     if p4.tag != "TEI.2":
         raise ConversionError(f"root is <{p4.tag}>, not TEI.2")
@@ -636,6 +682,7 @@ def convert(
     xml = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(tree, encoding="UTF-8", pretty_print=False)
     xml = xml.replace(b"?><TEI ", b"?>\n<TEI ", 1)
     conv.stats.regs_spaced = spaced
+    conv.stats.headword_space_keys = headword_keys
     return Result(xml, used, source, conv.stats, resolved, len(entries))
 
 

@@ -79,14 +79,76 @@ def test_structure_one_body_two_parts_plain_divs(made):
     assert not t.xpath("//*[starts-with(local-name(), 'div') and local-name() != 'div']")
 
 
-def test_ids_key_else_orth_id(made):
+def test_ids_from_key_else_derived_from_key(made):
     t = tei(made)
     ids = {e.get("n"): e.get(L.XML_ID) for e in t.iter(L.q("entryFree"))}
     assert ids["a"] == "a"
     assert ids["abæ"] == "abæ"          # entity in the key is resolved first
-    assert ids["it's"] == "id3"          # not a valid name
-    # a duplicated key: every instance gets its orth/@id
-    assert [e.get(L.XML_ID) for e in t.iter(L.q("entryFree")) if e.get("n") == "dup"] == ["id4", "id5"]
+    assert ids["it's"] == "its"          # not a valid name: derived from the key, never orth/@id
+    # a duplicated key: the first keeps it, the later ones are numbered
+    assert [e.get(L.XML_ID) for e in t.iter(L.q("entryFree")) if e.get("n") == "dup"] == ["dup", "dup-2"]
+    assert not [i for i in ids.values() if i.startswith("id")]
+
+
+def test_derive_id():
+    assert L.derive_id("abortive pride") == "abortive-pride"
+    assert L.derive_id("accomplish'd") == "accomplishd"
+    assert L.derive_id("adversity!") == "adversity"
+    assert L.derive_id(" a  - b- ") == "a-b"
+
+
+def _ids(keys):
+    es = [etree.Element("entryFree", key=k) for k in keys]
+    got = L.assign_entry_ids(es)
+    return [got[e][1] for e in es]
+
+
+def test_ids_clashes_and_keys():
+    assert _ids(["a b", "a-b", "a b"]) == ["a-b-2", "a-b", "a-b-3"]   # a derived id never takes another entry's key
+    assert _ids(["x!", "x?"]) == ["x", "x-2"]
+    assert _ids(["x-2", "x", "x!", "x?"]) == ["x-2", "x", "x-3", "x-4"]
+    with pytest.raises(L.ConversionError, match="no valid XML name"):
+        _ids(["!!"])
+
+
+def test_pb_n_is_part_dot_page(made):
+    t = tei(made)
+    assert t.xpath("//t:pb/@n", namespaces={"t": L.TEI_NS}) == ["1.1", "2.1"]
+
+
+def test_pb_n_must_be_unique(tmp_path):
+    dtd = tmp_path / "e.dtd"
+    dtd.write_text(DTD)
+    src = tmp_path / "p4.xml"
+    src.write_text(P4.replace('<text n="1"><body><div0 n="1" type="glossary" org="uniform"><pb n="1"/>',
+                              '<text n="1"><body><div0 n="1" type="glossary" org="uniform"><pb n="1"/><pb n="1"/>'))
+    L.CIT_TEXT_FIXES["it's"] = ["split"]
+    L.CIT_TEXT_FIXES["ed"] = ["merge"]
+    try:
+        with pytest.raises(L.ConversionError, match="not unique"):
+            L.convert(src, [dtd], urn="urn:cts:x:y.z", filename="y.xml", stamp="S")
+    finally:
+        del L.CIT_TEXT_FIXES["it's"], L.CIT_TEXT_FIXES["ed"]
+
+
+def test_space_headwords():
+    f = lambda s: L.space_headwords(s)[0]
+    assert f('<entryFree key="k"><orth>a</orth>to lower') == '<entryFree key="k"><orth>a</orth> to lower'
+    assert f("<orth>a</orth>, and") == "<orth>a</orth>, and"
+    assert f("<orth>a</orth> and") == "<orth>a</orth> and"
+    assert f("<orth>a</orth>\nand") == "<orth>a</orth>\nand"
+    assert f("<orth>a</orth><bibl>X</bibl>") == "<orth>a</orth> <bibl>X</bibl>"   # markup skipped: next text is X
+    assert f("<orth>a</orth><bibl> X</bibl>") == "<orth>a</orth><bibl> X</bibl>"
+    assert f("<orth>a</orth>)") == "<orth>a</orth>)"
+    assert f("<orth>a</orth>\u2014<cit>") == "<orth>a</orth> \u2014<cit>"
+    assert L.space_headwords('<entryFree key="it&apos;s"><orth>a</orth>b')[1] == ["it's"]
+
+
+def test_headword_space_in_output_and_word_check(made):
+    t = tei(made)
+    assert [e.find(L.q("orth")).tail[:1] for e in t.iter(L.q("entryFree"))][0] == " "
+    assert len(made.stats.headword_space_keys) == 8
+    assert L.word_check(made.resolved, made.xml) == []
 
 
 def test_reg_becomes_text_and_word_check_passes(made):

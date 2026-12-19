@@ -35,9 +35,20 @@ def diff_against_old(old: etree._Element, new: etree._Element, stats: L.Stats) -
     for key, _parent, orig in stats.reg_expansions:
         regs_by_entry.setdefault(key, []).append(orig)
     cit_keys = {k for k, _, _ in stats.cit_fixes}
+    spaced = set(stats.headword_space_keys)
     rows = []
     for o, n in zip(old_e, new_e):
-        a, b = L.norm("".join(o.itertext())), L.norm("".join(n.itertext()))
+        a = L.norm("".join(o.itertext()))
+        if n.get("n") in spaced:  # the listed space after the headword is not a difference to report here
+            orth = n.find(L.q("orth"))
+            if orth is not None and (orth.tail or "").startswith(" "):
+                orth.tail = orth.tail[1:]
+                b = L.norm("".join(n.itertext()))
+                orth.tail = " " + orth.tail
+            else:
+                b = L.norm("".join(n.itertext()))
+        else:
+            b = L.norm("".join(n.itertext()))
         if a == b:
             continue
         key = n.get("n", "?")
@@ -134,15 +145,24 @@ def write_report(
     sec.append("\n=drop= attributes are P4 DTD defaults or values derivable from the markup "
                "(=div/@org='uniform'=, =@sample='complete'=, =@opt='n'=, =@extent='full'=, =entryFree/@type='main'=); "
                "=entryFree/@n= was the P4 sequence number (two entries carry the placeholder =ZZZ=/=ZZZZ=); "
-               "=orth/@id= is used when an id has to be minted (below).")
+               "=orth/@id= is dropped and plays no part in the ids (below).")
 
     sec.append("\n* Entry identifiers\n")
-    sec.append(f"=entryFree/@n= holds the P4 =@key=. =xml:id= is the key when it is a valid, unique XML name "
-               f"({stats.ids_from_key} entries); otherwise the entry's P4 =orth/@id= ({len(stats.ids_minted)}).\n")
+    sec.append(f"=entryFree/@n= holds the P4 =@key=, unchanged. =xml:id= is the key when it is a valid XML name and the "
+               f"first entry to hold it ({stats.ids_from_key} entries). Otherwise ({len(stats.ids_minted)}) it is made "
+               "from the key: spaces become hyphens, characters an XML name cannot hold are dropped, runs of hyphens "
+               "collapse, leading and trailing hyphens go; a clash with an id already given gets =-2=, =-3=, ... in "
+               "document order, and a derived id never equals any entry's key.\n")
     why = Counter(w for _, _, w in stats.ids_minted)
     sec.append(_table(["reason", "entries"], [[w, n] for w, n in why.items()]))
     sec.append("\n#+begin_example\nkey -> xml:id (reason)\n" +
                "\n".join(f"{k} -> {i} ({w})" for k, i, w in stats.ids_minted) + "\n#+end_example")
+    changed = [(n.get("n"), o.get(L.XML_ID), n.get(L.XML_ID))
+               for o, n in zip(old.iter(L.q("entryFree")), new.iter(L.q("entryFree"))) if o.get(L.XML_ID) != n.get(L.XML_ID)]
+    sec.append(f"\n** Entry URNs that differ from the old P5's ({len(changed)})\n"
+               f"The entry URN is the base URN plus the =xml:id=; these {len(changed)} entries have a new one "
+               "(nothing cites them yet).\n\n#+begin_example\nkey: old id -> new id\n" +
+               "\n".join(f"{k}: {o} -> {i}" for k, o, i in changed) + "\n#+end_example")
 
     sec.append("\n* Changes to the P4's markup (all listed)\n")
     sec.append(f"** Editor attributions: =bibl n=\"SURNAME\"= → =<author corresp=\"#surname\">=\n"
@@ -167,12 +187,21 @@ def write_report(
     sec.append("** Structure\n- =<group>= of two =<text>=: one =<body>=; the two =<div0>= dropped; "
                "=<div1 type=\"alpha\">= → =<div type=\"alpha\">=. Each part opens with =<milestone unit=\"part\" type=\"part\" n=...>= "
                "followed by the =<pb>= that opened its =<div0>=. The printed 1904 volume carries both parts; "
-               "a note in =sourceDesc= says so.\n- Page numbers restart at 1 in Part II (as in the P4).")
+               "a note in =sourceDesc= says so.\n- Page numbers restart at 1 in Part II (as in the P4), so each =<pb n>= is written /part.page/ "
+               f"(=1.12=, =2.12=), the part taken from the milestone the page follows: {en.get('pb', 0)} =<pb>=, "
+               f"{len({p.get('n') for p in new.iter(L.q('pb'))})} distinct =@n=.")
     sec.append(f"\n** =<reg orig=\"X\"/>= → text X ({len(stats.reg_expansions)})\n"
                f"{stats.regs_spaced} of them follow their text with no space in the P4 "
                "(=Time,</hi><reg orig=\"etc.,\"/>=); a space is put in front of the text, so that it reads =Time, etc.,=.\n")
     sec.append("#+begin_example\nentry key | parent | printed text\n" +
                "\n".join(f"{k} | {p} | {o.strip()}{' (space added before)' if o.startswith(' ') else ''}" for k, p, o in stats.reg_expansions) + "\n#+end_example")
+    hk = stats.headword_space_keys
+    sec.append(f"\n** A space after the headword ({len(hk)})\n"
+               "The P4 runs the definition onto the headword (=<orth>abate</orth>to lower=). One space is inserted after "
+               "=</orth>= unless the next character (markup skipped) is whitespace or closing punctuation "
+               f"(=, . ; : ! ? ) ]=). {len(hk)} of {result.n_entries} entries got one. It is a listed rule, "
+               "not a correction to the words: the word check compares with the P4 text after it, and the "
+               "differences from the old P5 below leave it out.\n")
     sec.append("\n** Loose text inside =<cit>= (P5 =cit= takes none)\n")
     sec.append(_table(["entry key", "action", "loose text"], [list(r) for r in stats.cit_fixes]))
     sec.append("\n=prev= : appended inside the element before it; =next= : prepended inside the element after it; "

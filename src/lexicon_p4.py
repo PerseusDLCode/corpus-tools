@@ -573,7 +573,8 @@ def inventory(root: etree._Element) -> tuple[Counter[str], Counter[str]]:
         name = etree.QName(e).localname
         els[name] += 1
         for a in e.attrib:
-            attrs[f"{name}/@{etree.QName(a).localname}"] += 1
+            qa = etree.QName(a)
+            attrs[f"{name}/@{'xml:' if qa.namespace == XML_NS else ''}{qa.localname}"] += 1
     return els, attrs
 
 

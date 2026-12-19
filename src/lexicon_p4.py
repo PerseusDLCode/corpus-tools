@@ -141,7 +141,7 @@ def parse(text: str) -> etree._Element:
 # counted); anything missing raises. entryFree and div are special-cased.
 ATTR_RULES: dict[str, dict[str, str]] = {
     "orth": {"id": "drop", "opt": "drop", "extent": "drop"},
-    "bibl": {"n": "keep"},
+    "bibl": {"n": "bibl-n"},
     "pb": {"n": "keep"},
     "hi": {"rend": "keep"},
     "div1": {"type": "keep", "n": "keep", "org": "drop", "sample": "drop"},
@@ -150,6 +150,20 @@ ATTR_RULES: dict[str, dict[str, str]] = {
     "foreign": {"lang": "xml:lang"},
 }
 PLAIN = {"quote", "cit", "mentioned", "title", "lb", "gap", "head", "p"}
+# A bibl whose @n is an editor's surname in capitals (JOHNSON) is an attribution,
+# not a reference: the surname(s) in its text become <author corresp="#johnson">
+# and the @n is dropped. The surnames are the distinct such @n values of the P4.
+NAME_N_RE = re.compile(r"[A-Z]+")
+
+# Corrections to the P4's text, as (old, new, why); each old must occur once.
+# These are the only places the output's words differ from the P4's.
+RAW_FIXES: dict[str, list[tuple[str, str, str]]] = {
+    "dyce": [
+        ('after<bibl n="DOUCE">DOUCE)', 'after <bibl n="DOUCE">DOUCE)',
+         "sere: the P4 runs 'after' into 'DOUCE'; the printed citation reads '(SINGER, after DOUCE)'"),
+    ],
+}
+
 RENAME = {"div1": "div", "div2": "div", "div3": "div"}
 
 # P5 <cit> takes no loose text, but eight P4 <cit>s have some. Reviewed by hand
@@ -159,13 +173,14 @@ RENAME = {"div1": "div", "div2": "div", "div3": "div"}
 #   prev  -> append the run inside the element before it
 #   next  -> prepend the run inside the element after it
 #   split -> end the <cit> before the run and open a new <cit> after it
+#   merge -> the element before, the run and the element after become one element
 CIT_TEXT_FIXES: dict[str, list[str]] = {
     "carry1": ["prev"],     # ". . ." between two quotes: ends the first
     "giglets": ["prev"],    # ". . ." between two quotes: ends the first
     "marry": ["prev"],      # "[?]." after the quote
     "month's": ["prev"],    # "[?]." after the quote
     "depose1": ["next", "prev"],  # "(" and ")" around the bibl: inside it
-    "sere": ["prev"],       # ", after" between two bibls: ends the first
+    "sere": ["merge"],      # "(SINGER", ", after", "DOUCE)": one bibl, two authors
     "cock4": ["split"],     # "probably referring to the" between two quotes
     "dup": ["split"],       # "which is explained" between two quotes
 }
@@ -179,6 +194,9 @@ class Stats:
     ids_from_key: int = 0
     ids_minted: list[tuple[str, str, str]] = field(default_factory=list)  # (key, xml:id, why)
     cit_fixes: list[tuple[str, str, str]] = field(default_factory=list)  # (entry key, action, loose text)
+    names: Counter[str] = field(default_factory=Counter)  # surname -> <author> elements made
+    name_bibls: int = 0
+    raw_fixes: list[tuple[str, str]] = field(default_factory=list)  # (old, why)
 
 
 def roman(n: int) -> str:
@@ -199,8 +217,9 @@ def _add_text(el: etree._Element, s: str | None) -> None:
 
 
 class Converter:
-    def __init__(self, entry_ids: dict[etree._Element, tuple[str, str, str]]):
+    def __init__(self, entry_ids: dict[etree._Element, tuple[str, str, str]], names: set[str] | None = None):
         self.entry_ids = entry_ids  # P4 entryFree -> (n, xml:id, why)
+        self.name_re = re.compile(r"\b(?:" + "|".join(sorted(names or (), key=len, reverse=True)) + r")\b") if names else None
         self.stats = Stats()
         self.entry_key = ""
 
@@ -231,6 +250,15 @@ class Converter:
                 child.tail = None
                 nxt = child.getnext()
                 nxt.text = text + (nxt.text or "")
+            elif how == "merge":
+                nxt = child.getnext()
+                child.tail = None
+                _add_text(child, text)
+                _add_text(child, nxt.text)
+                for c in list(nxt):
+                    child.append(c)
+                child.tail = nxt.tail
+                cit.remove(nxt)
             elif how == "split":
                 new_cit = etree.Element(q("cit"))
                 new_cit.text = " "
@@ -254,13 +282,23 @@ class Converter:
             raise ConversionError(f"no rule for element <{tag}>")
         new = etree.Element(q(RENAME.get(tag, tag)))
         rules = ATTR_RULES.get(tag, {})
+        name_bibl = False
         for name, val in src.attrib.items():
             how = rules.get(name)
             if how is None:
                 raise ConversionError(f"no rule for @{name} on <{tag}>")
-            self.stats.attr_dispositions[(tag, name, how)] += 1
+            if how != "bibl-n":
+                self.stats.attr_dispositions[(tag, name, how)] += 1
             if how == "keep":
                 new.set(name, val)
+            elif how == "bibl-n":
+                if NAME_N_RE.fullmatch(val):
+                    self.stats.attr_dispositions[(tag, name, "name")] += 1
+                    name_bibl = True
+                else:
+                    self.stats.attr_dispositions[(tag, name, "keep")] += 1
+                    new.set(name, val)
+                continue
             elif how == "xml:lang":
                 if val not in LANGUAGE_IDENT:
                     raise ConversionError(f"unknown language id {val!r} on <{tag}>")
@@ -293,7 +331,47 @@ class Converter:
             for el in made:
                 new.append(el)
             made[-1].tail = child.tail
+        if name_bibl:
+            self._wrap_names(new)
         return new
+
+    def _wrap_names(self, bibl: etree._Element) -> None:
+        """Wrap each known surname in the bibl's own text in <author corresp>."""
+        if self.name_re is None:
+            return
+        self.stats.name_bibls += 1
+
+        def authors(text: str | None) -> tuple[str | None, list[etree._Element]]:
+            if not text:
+                return text, []
+            out: list[etree._Element] = []
+            pos, lead = 0, None
+            for m in self.name_re.finditer(text):
+                if not out and lead is None:
+                    lead = text[: m.start()]
+                elif out:
+                    out[-1].tail = text[pos : m.start()]
+                a = etree.Element(q("author"), corresp="#" + m.group(0).lower())
+                a.text = m.group(0)
+                self.stats.names[m.group(0)] += 1
+                out.append(a)
+                pos = m.end()
+            if out:
+                out[-1].tail = text[pos:]
+                return lead, out
+            return text, []
+
+        lead, auths = authors(bibl.text)
+        bibl.text = lead or None
+        for i, a in enumerate(auths):
+            bibl.insert(i, a)
+        for child in [c for c in bibl if c.tag != q("author")]:
+            lead, auths = authors(child.tail)
+            child.tail = lead or None
+            prev = child
+            for a in auths:
+                prev.addnext(a)
+                prev = a
 
 
 def assign_entry_ids(entries: list[etree._Element]) -> dict[etree._Element, tuple[str, str, str]]:
@@ -482,14 +560,23 @@ def convert(
     filename: str,
     stamp: str,
     structure_note: str | None = None,
+    work: str | None = None,
 ) -> Result:
     resolved, used, source = resolve_entities(p4_path.read_text(encoding="utf-8"), dtd_paths)
     resolved, spaced = space_regs(resolved)
+    raw_fixes = []
+    for old, new_, why in RAW_FIXES[work] if work else []:
+        if resolved.count(old) != 1:
+            raise ConversionError(f"RAW_FIXES: {old!r} occurs {resolved.count(old)} times, expected 1")
+        resolved = resolved.replace(old, new_)
+        raw_fixes.append((old, why))
     p4 = parse(resolved)
     if p4.tag != "TEI.2":
         raise ConversionError(f"root is <{p4.tag}>, not TEI.2")
     entries = list(p4.iter("entryFree"))
-    conv = Converter(assign_entry_ids(entries))
+    names = {b.get("n") for b in p4.iter("bibl") if NAME_N_RE.fullmatch(b.get("n") or "")}
+    conv = Converter(assign_entry_ids(entries), names)
+    conv.stats.raw_fixes = raw_fixes
     body = _build_body(p4, conv, urn)
 
     tei = etree.Element(q("TEI"), nsmap={None: TEI_NS})

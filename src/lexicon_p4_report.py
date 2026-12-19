@@ -100,14 +100,16 @@ def write_report(
     sec.append("\n* Word check\n")
     sec.append(f"{result.n_entries} entries and the whole body compared with the text of the P4 taken straight from "
                "its raw markup (regexps over the entity-resolved source), whitespace-normalised. "
-               "Each =<reg orig=\"X\"/>= is read as X in the P4 text (see below).\n")
+               "Each =<reg orig=\"X\"/>= is read as X, and the listed corrections are applied, in the P4 text (see below).\n")
     sec.append("*Exceptions:* none." if not problems else "*Exceptions:*\n" + "\n".join(f"- {p}" for p in problems))
 
     sec.append("\n* Counts the pilot requires\n")
     done = [
         ["entryFree/@key (P4) → entryFree/@n", a4.get("entryFree/@key", 0), an.get("entryFree/@n", 0)],
         ["entryFree/@xml:id", "-", sum(1 for _ in new.iter(L.q("entryFree")) if _.get(L.XML_ID))],
-        ["bibl/@n", a4.get("bibl/@n", 0), an.get("bibl/@n", 0)],
+        ["bibl/@n (P4) → bibl/@n kept + name bibls (below)", a4.get("bibl/@n", 0),
+         f"{an.get('bibl/@n', 0)} + {stats.name_bibls} = {an.get('bibl/@n', 0) + stats.name_bibls}"],
+        ["bibl", e4.get("bibl", 0), f"{en.get('bibl', 0)} (one merge, below)"],
         ["pb", e4.get("pb", 0), en.get("pb", 0)],
         ["reg (P4) → expanded to text", e4.get("reg", 0), f"{len(stats.reg_expansions)} (no <reg> in output)"],
         ["cit", e4.get("cit", 0), en.get("cit", 0)],
@@ -142,6 +144,16 @@ def write_report(
                "\n".join(f"{k} -> {i} ({w})" for k, i, w in stats.ids_minted) + "\n#+end_example")
 
     sec.append("\n* Changes to the P4's markup (all listed)\n")
+    sec.append(f"** Editor attributions: =bibl n=\"SURNAME\"= → =<author corresp=\"#surname\">=\n"
+               f"{stats.name_bibls} =<bibl>= have an editor's surname in capitals as =@n= (JOHNSON, STEEVENS, …). "
+               f"The =@n= is dropped and each such surname in the bibl's own text is wrapped in =<author corresp=\"#surname\">= "
+               f"({sum(stats.names.values())} =<author>=); the parentheses stay as the P4 has them. "
+               "The =#surname= pointers have no target yet: =perseus_lexical.rng= has no =listPerson=, so they wait for an authority list.\n")
+    sec.append(_table(["surname", "<author>"], [[n, c] for n, c in stats.names.most_common()]))
+    sec.append("\n=sere=: =(SINGER=, =, after=, =DOUCE)= were two bibls and loose text in a =<cit>=; now one "
+               "=<bibl>(<author>SINGER</author>, after <author>DOUCE</author>)</bibl>= (action =merge= below).\n")
+    sec.append("** Corrections to the P4's words\n" + (
+        "\n".join(f"- =~{o}~= — {w}" for o, w in stats.raw_fixes) or "none") + "\n")
     sec.append("** Structure\n- =<group>= of two =<text>=: one =<body>=; the two =<div0>= dropped; "
                "=<div1 type=\"alpha\">= → =<div type=\"alpha\">=. Each part opens with =<milestone unit=\"part\" type=\"part\" n=...>= "
                "followed by the =<pb>= that opened its =<div0>=. The printed 1904 volume carries both parts; "
@@ -154,7 +166,8 @@ def write_report(
     sec.append("\n** Loose text inside =<cit>= (P5 =cit= takes none)\n")
     sec.append(_table(["entry key", "action", "loose text"], [list(r) for r in stats.cit_fixes]))
     sec.append("\n=prev= : appended inside the element before it; =next= : prepended inside the element after it; "
-               "=split= : the =<cit>= is ended before the text and a new one opened after it.")
+               "=split= : the =<cit>= is ended before the text and a new one opened after it; "
+               "=merge= : the element before, the loose text and the element after become one element.")
 
     sec.append("\n* Differences from the P5 being replaced (text)\n")
     rows = diff_against_old(old, new, stats)
@@ -165,13 +178,13 @@ def write_report(
                "text the P4 has, apart from the spacing cases above; nothing is carried over from the old P5.")
 
     sec.append("\n* Faults in the P4, not corrected\n")
+    sec.append("(The P4's text is also corrected where listed under /Corrections to the P4's words/.)")
     import re
     for m in re.finditer(r"ZZZ+", result.resolved):
         ctx = " ".join(result.resolved[max(0, m.start() - 40): m.end() + 20].split())
         sec.append(f"- Placeholder =ZZZ= in the P4 (around line {result.resolved.count(chr(10), 0, m.start()) + 1} of the entity-resolved source): =...{ctx}...=")
     sec.append("  Entries =ay= and =by'r2= carry =@n=ZZZ=/=ZZZZ= and =orth/@id=idzzz=/=idzzzz=; the text is carried as the P4 has it. "
                "=aimZZZe= needs a look at the page image (witness: =dyce-witnesses=).")
-    sec.append("- Missing space where the print has one: see the =whitespace= rows above.")
     if jing_output:
         sec.append("\n* jing output\n#+begin_example\n" + jing_output + "\n#+end_example")
     path.write_text("\n".join(sec) + "\n", encoding="utf-8")

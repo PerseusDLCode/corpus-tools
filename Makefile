@@ -115,7 +115,7 @@ p4-dyce:  ## Regenerate Dyce's Glossary from its P4 (refuses if src/ is dirty; A
 	  -o $(CEL)/data/dyce/glossary/dyce.glossary.perseus-eng1.xml \
 	  --report $(CEL)/doc/dyce-regeneration-report.org \
 	  --schema ../perseus-schemas/perseus_lexical.rng \
-	  --structure-note "$(DYCE_NOTE)" $(ALLOW_DIRTY)
+	  --work dyce --structure-note "$(DYCE_NOTE)" $(ALLOW_DIRTY)
 
 # --- dev ---------------------------------------------------------------------
 

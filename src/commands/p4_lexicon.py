@@ -26,6 +26,7 @@ def main() -> None:
     ap.add_argument("--report", type=Path, required=True)
     ap.add_argument("--schema", type=Path, required=True, help="perseus_lexical.rng, for jing")
     ap.add_argument("--structure-note", help="text of a <note type=\"structure\"> in sourceDesc/biblStruct")
+    ap.add_argument("--work", choices=sorted(L.RAW_FIXES), help="apply that work's listed corrections to the P4's words")
     ap.add_argument("--allow-dirty", action="store_true", help="stamp even if corpus-tools has uncommitted changes")
     a = ap.parse_args()
 
@@ -35,7 +36,7 @@ def main() -> None:
     stamp = (f"Regenerated {cdate} from {'/'.join(a.p4.parts[-4:])} (sha256 {L.sha256(a.p4)[:16]}) "
              f"by corpus-tools p4-lexicon, commit {commit}{'+dirty' if dirty else ''}. "
              "Generated file: change the converter or its inputs, not this file.")
-    res = L.convert(a.p4, a.dtd, urn=a.urn, filename=a.out.name, stamp=stamp, structure_note=a.structure_note)
+    res = L.convert(a.p4, a.dtd, urn=a.urn, filename=a.out.name, stamp=stamp, structure_note=a.structure_note, work=a.work)
     problems = L.word_check(res.resolved, res.xml)
     a.out.write_bytes(res.xml)
     j = subprocess.run(["jing", str(a.schema), str(a.out)], capture_output=True, text=True)

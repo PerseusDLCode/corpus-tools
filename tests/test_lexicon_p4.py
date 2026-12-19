@@ -26,6 +26,7 @@ P4 = """<!DOCTYPE TEI.2 PUBLIC "-//TEI P4//DTD Main DTD Driver File//EN" "x.dtd"
 <entryFree n="1" opt="n" type="main" key="a"><orth id="id1" opt="n">a</orth>one <quote>x</quote><reg orig="etc."/> <bibl n="shak. x 1.1">X. 1</bibl></entryFree>
 <entryFree n="2" opt="n" type="main" key="ab&aelig;"><orth id="id2">ab</orth>two</entryFree>
 <entryFree n="3" opt="n" type="main" key="it's"><orth id="id3">it</orth>three <cit><quote>q1</quote> which is explained <quote>q2</quote><bibl>B</bibl></cit></entryFree>
+<entryFree n="7" opt="n" type="main" key="ed"><orth id="id7">e</orth>seven <cit><quote>q</quote> <bibl n="JOHNSON">(JOHNSON</bibl> and <bibl n="MALONE">MALONE)</bibl></cit></entryFree>
 <entryFree n="4" opt="n" type="main" key="dup"><orth id="id4">d</orth>four</entryFree>
 <entryFree n="5" opt="n" type="main" key="dup"><orth id="id5">d</orth>five</entryFree>
 </div1></div0></body></text>
@@ -45,10 +46,11 @@ def made(tmp_path: Path):
     src.write_text(P4)
     # the fixture's "which is explained" cit needs an entry in the fix table
     L.CIT_TEXT_FIXES["it's"] = ["split"]
+    L.CIT_TEXT_FIXES["ed"] = ["merge"]
     try:
         yield L.convert(src, [dtd], urn="urn:cts:x:y.z", filename="y.xml", stamp="S")
     finally:
-        del L.CIT_TEXT_FIXES["it's"]
+        del L.CIT_TEXT_FIXES["it's"], L.CIT_TEXT_FIXES["ed"]
 
 
 def tei(res):
@@ -102,7 +104,7 @@ def test_cit_loose_text_split(made):
     t = tei(made)
     e = [x for x in t.iter(L.q("entryFree")) if x.get("n") == "it's"][0]
     assert len(e.findall(L.q("cit"))) == 2
-    assert made.stats.cit_fixes == [("it's", "split", "which is explained")]
+    assert ("it's", "split", "which is explained") in made.stats.cit_fixes
 
 
 def test_cit_loose_text_without_a_rule_raises(tmp_path):
@@ -132,3 +134,13 @@ def test_citestructure_and_pi(made):
     xml = made.xml.decode()
     assert xml.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<?xml-model href="https://raw.githubusercontent.com/PerseusDLCode/perseus-schemas/main/perseus_lexical.rng"')
     assert 'unit="entry" match=".//entryFree" use="@xml:id"' in xml
+
+
+def test_editor_bibls_become_authors(made):
+    t = tei(made)
+    e = [x for x in t.iter(L.q("entryFree")) if x.get("n") == "ed"][0]
+    bibls = e.findall(f".//{L.q('bibl')}")
+    assert len(bibls) == 1 and "".join(bibls[0].itertext()) == "(JOHNSON and MALONE)"  # merged around " and "
+    assert [(a.get("corresp"), a.text) for a in e.iter(L.q("author"))] == [("#johnson", "JOHNSON"), ("#malone", "MALONE")]
+    assert made.stats.names == {"JOHNSON": 1, "MALONE": 1}
+    assert [b.get("n") for b in t.iter(L.q("bibl")) if b.get("n")] == ["shak. x 1.1"]

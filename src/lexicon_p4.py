@@ -183,6 +183,8 @@ RAW_FIXES: dict[str, list[tuple[str, str, str]]] = {
     "dyce": [
         ('after<bibl n="DOUCE">DOUCE)', 'after <bibl n="DOUCE">DOUCE)',
          "sere: the P4 runs 'after' into 'DOUCE'; the printed citation reads '(SINGER, after DOUCE)'"),
+        ("Italian aimZZZe (", 'Italian <foreign lang="it">aim\u00e8</foreign> (',
+         "ay: the P4's placeholder ZZZ stands for the accented letter; Cliff, 2026-12-19: <foreign xml:lang> aim\u00e8"),
     ],
 }
 

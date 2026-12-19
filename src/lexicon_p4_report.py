@@ -194,7 +194,7 @@ def write_report(
         ctx = " ".join(result.resolved[max(0, m.start() - 40): m.end() + 20].split())
         sec.append(f"- Placeholder =ZZZ= in the P4 (around line {result.resolved.count(chr(10), 0, m.start()) + 1} of the entity-resolved source): =...{ctx}...=")
     sec.append("  Entries =ay= and =by'r2= carry =@n=ZZZ=/=ZZZZ= and =orth/@id=idzzz=/=idzzzz=; the text is carried as the P4 has it. "
-               "=aimZZZe= needs a look at the page image (witness: =dyce-witnesses=).")
+               "(=aimZZZe= in the text is corrected, see /Corrections to the P4's words/.)")
     if jing_output:
         sec.append("\n* jing output\n#+begin_example\n" + jing_output + "\n#+end_example")
     path.write_text("\n".join(sec) + "\n", encoding="utf-8")

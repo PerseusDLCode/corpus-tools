@@ -105,9 +105,10 @@ globe-verify:  ## Build to a temp dir; compare with canonical-engLit's published
 
 CEL       := ../canonical-engLit
 P4DTD     := ../perseus-hopper/dtd/perseusp4/PersTeiHead.dtd
-DYCE_NOTE := This encoding follows the 1904 edition (Boston: Dana Estes and Company), which combines in one volume what had been issued as two, identifying them as Part I (A-L) and Part II (M-Z). Each part is marked in the text with a milestone; page numbers restart at 1 in Part II.
+DYCE_NOTE := This encoding follows the 1904 edition (Boston: Dana Estes and Company), which combines in one volume what had been issued as two, identifying them as Part I (A-L) and Part II (M-Z). Each part is marked in the text with a milestone; page numbers restart at 1 in Part II, so each page break is numbered part.page (1.12, 2.12).
 
-# the P5 being replaced is no longer in the working tree; read it from mvp
+# the P5 being replaced is no longer in the working tree; read it from git (OLD_P5: before the pilot deleted it;
+# PREV_P5: the pilot's output, for the list of entry URNs that changed)
 OLD_P5    := $(shell mktemp -t dyce-old-p5).xml
 PREV_P5   := $(shell mktemp -t dyce-prev-p5).xml
 

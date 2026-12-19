@@ -107,11 +107,15 @@ CEL       := ../canonical-engLit
 P4DTD     := ../perseus-hopper/dtd/perseusp4/PersTeiHead.dtd
 DYCE_NOTE := This encoding follows the 1904 edition (Boston: Dana Estes and Company), which combines in one volume what had been issued as two, identifying them as Part I (A-L) and Part II (M-Z). Each part is marked in the text with a milestone; page numbers restart at 1 in Part II.
 
+# the P5 being replaced is no longer in the working tree; read it from mvp
+OLD_P5    := $(shell mktemp -t dyce-old-p5).xml
+
 .PHONY: p4-dyce
 p4-dyce:  ## Regenerate Dyce's Glossary from its P4 (refuses if src/ is dirty; ALLOW_DIRTY=--allow-dirty to override)
+	git -C $(CEL) show mvp:data/dyce/glossary/glossary.xml > $(OLD_P5)
 	PYTHONPATH=src .venv/bin/python -m commands.p4_lexicon $(CEL)/Renaissance/Dyce/copyright/dyce.xml --dtd $(P4DTD) \
 	  --urn urn:cts:engLit:dyce.glossary.perseus-eng1 \
-	  --old $(CEL)/data/dyce/glossary/glossary.xml \
+	  --old $(OLD_P5) \
 	  -o $(CEL)/data/dyce/glossary/dyce.glossary.perseus-eng1.xml \
 	  --report $(CEL)/doc/dyce-regeneration-report.org \
 	  --schema ../perseus-schemas/perseus_lexical.rng \

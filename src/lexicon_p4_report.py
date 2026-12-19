@@ -76,6 +76,7 @@ def write_report(
     p4_path: Path,
     out_path: Path,
     old_path: Path,
+    prev_path: Path | None = None,
     result: L.Result,
     problems: list[str],
     stamp: str,
@@ -157,9 +158,12 @@ def write_report(
     sec.append(_table(["reason", "entries"], [[w, n] for w, n in why.items()]))
     sec.append("\n#+begin_example\nkey -> xml:id (reason)\n" +
                "\n".join(f"{k} -> {i} ({w})" for k, i, w in stats.ids_minted) + "\n#+end_example")
+    prev = etree.parse(str(prev_path)).getroot() if prev_path else old
+    prev_entries = list(prev.iter(L.q("entryFree")))
+    assert len(prev_entries) == result.n_entries, "entry counts differ; the pairing by position would be wrong"
     changed = [(n.get("n"), o.get(L.XML_ID), n.get(L.XML_ID))
-               for o, n in zip(old.iter(L.q("entryFree")), new.iter(L.q("entryFree"))) if o.get(L.XML_ID) != n.get(L.XML_ID)]
-    sec.append(f"\n** Entry URNs that differ from the old P5's ({len(changed)})\n"
+               for o, n in zip(prev_entries, new.iter(L.q("entryFree"))) if o.get(L.XML_ID) != n.get(L.XML_ID)]
+    sec.append(f"\n** Entry URNs that differ from {'the previous regeneration' if prev_path else 'the old P5'} ({len(changed)})\n"
                f"The entry URN is the base URN plus the =xml:id=; these {len(changed)} entries have a new one "
                "(nothing cites them yet).\n\n#+begin_example\nkey: old id -> new id\n" +
                "\n".join(f"{k}: {o} -> {i}" for k, o, i in changed) + "\n#+end_example")

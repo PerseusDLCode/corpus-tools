@@ -23,6 +23,8 @@ def main() -> None:
     ap.add_argument("--urn", required=True, help="edition URN, written to body/@xml:base")
     ap.add_argument("-o", "--out", type=Path, required=True)
     ap.add_argument("--old", type=Path, required=True, help="the P5 being replaced (for the difference report)")
+    ap.add_argument("--prev", type=Path, help="the previous regeneration, to list the entry URNs that changed from it "
+                    "(default: from --old)")
     ap.add_argument("--report", type=Path, required=True)
     ap.add_argument("--schema", type=Path, required=True, help="perseus_lexical.rng, for jing")
     ap.add_argument("--structure-note", help="text of a <note type=\"structure\"> in sourceDesc/biblStruct")
@@ -42,7 +44,7 @@ def main() -> None:
     j = subprocess.run(["jing", str(a.schema), str(a.out)], capture_output=True, text=True)
     jing_out = (j.stdout + j.stderr).strip() or None
     write_report(a.report, p4_path=a.p4.resolve(), out_path=a.out.resolve(), old_path=a.old, result=res,
-                 problems=problems, stamp=stamp, jing_output=jing_out, schema_name=a.schema.name, dtd_paths=a.dtd)
+                 problems=problems, stamp=stamp, prev_path=a.prev, jing_output=jing_out, schema_name=a.schema.name, dtd_paths=a.dtd)
     print(f"{res.n_entries} entries; word check: {'passed' if not problems else f'{len(problems)} EXCEPTIONS'}; "
           f"jing: {'no errors' if not jing_out else 'ERRORS'}; report {a.report}", file=sys.stderr)
     if problems or jing_out:

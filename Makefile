@@ -109,13 +109,15 @@ DYCE_NOTE := This encoding follows the 1904 edition (Boston: Dana Estes and Comp
 
 # the P5 being replaced is no longer in the working tree; read it from mvp
 OLD_P5    := $(shell mktemp -t dyce-old-p5).xml
+PREV_P5   := $(shell mktemp -t dyce-prev-p5).xml
 
 .PHONY: p4-dyce
 p4-dyce:  ## Regenerate Dyce's Glossary from its P4 (refuses if src/ is dirty; ALLOW_DIRTY=--allow-dirty to override)
-	git -C $(CEL) show mvp:data/dyce/glossary/glossary.xml > $(OLD_P5)
+	git -C $(CEL) show 94ac793^:data/dyce/glossary/glossary.xml > $(OLD_P5)
+	git -C $(CEL) show mvp:data/dyce/glossary/dyce.glossary.perseus-eng1.xml > $(PREV_P5)
 	PYTHONPATH=src .venv/bin/python -m commands.p4_lexicon $(CEL)/Renaissance/Dyce/copyright/dyce.xml --dtd $(P4DTD) \
 	  --urn urn:cts:engLit:dyce.glossary.perseus-eng1 \
-	  --old $(OLD_P5) \
+	  --old $(OLD_P5) --prev $(PREV_P5) \
 	  -o $(CEL)/data/dyce/glossary/dyce.glossary.perseus-eng1.xml \
 	  --report $(CEL)/doc/dyce-regeneration-report.org \
 	  --schema ../perseus-schemas/perseus_lexical.rng \

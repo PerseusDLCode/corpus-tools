@@ -657,6 +657,11 @@ def classify_entry(entry: etree._Element, globe: Globe, page: str) -> Result:
 def _finish_class(r: Result, flat: Flat, locs, distinct, *, matched: bool, hyp: str | None, hw: str, first_span, dash_at_start, dash_in_lead) -> None:
     inverted_or_runon = hyp in ("inverted", "run-on")
     shak_locs = len(distinct)
+    if hyp == "run-on" and norm(r.lemma) == norm(hw):
+        # the "run-on" reading added nothing to the headword: a bare headword and its citation(s)
+        r.cues.append("bare-headword")
+        inverted_or_runon = False
+        hyp = "gloss"
     if inverted_or_runon:
         if shak_locs >= 2:
             r.cls = "phrase-gloss"

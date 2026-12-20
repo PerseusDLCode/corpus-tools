@@ -129,3 +129,11 @@ def test_globe_lookup_sonnet_window(shakespeare):
     g = Globe(shakespeare)
     text, _ = g.work("son").window(54, 0, 5)
     assert "rose looks fair" in text
+
+
+def test_bare_headword_is_a_word_gloss_not_a_phrase(tmp_path, shakespeare):
+    rs = run(tmp_path, shakespeare, '''<entryFree xml:id="lump"><orth>lump</orth><cit><quote></quote>
+        <bibl n="shak. cor 3.3">CORIOLANUS, iii. 3. 10.</bibl></cit>
+        <cit><quote></quote><bibl n="shak. wiv 1.1">THE MERRY WIVES OF WINDSOR, i. 1. 14.</bibl></cit></entryFree>''')
+    r = rs["lump"]
+    assert r.cls == "word-gloss" and "bare-headword" in r.cues

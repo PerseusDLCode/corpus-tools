@@ -18,6 +18,7 @@ All entry-point commands land in `.venv/bin/`. Use `corpus-tools` as the main en
 - `apply-genre-map` — apply reviewed CSV to files
 - `audit-refs / audit-structure / audit-schema` — read-only inspection
 - `survey-corpus / validate-corpus` — schema development support
+- `dyce-headwords` — classify Dyce's glossary entries and check each reconstructed lemma against the Globe (analysis only; writes the review sheet and report into canonical-engLit `doc/dyce-headwords/`; see `src/dyce_headwords.py`)
 - `globe-lineation regenerate / verify / manifest / smoke` — Globe Shakespeare lineation from the witness pages (`make globe-regenerate PLAY=lr`, `make globe-verify PLAY=lr`); see below
 
 ## Key conventions

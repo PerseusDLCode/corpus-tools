@@ -24,6 +24,7 @@ flatten-lexicon-sections = "commands.flatten_lexicon_sections:main"
 import-shakedracor = "commands.import_shakedracor:main"
 globe-lineation = "commands.globe_lineation:main"
 p4-lexicon = "commands.p4_lexicon:main"
+dyce-headwords = "commands.dyce_headwords:main"
 
 [build-system]
 requires = ["pdm-backend"]

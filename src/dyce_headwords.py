@@ -663,7 +663,10 @@ def _finish_class(r: Result, flat: Flat, locs, distinct, *, matched: bool, hyp: 
         inverted_or_runon = False
         hyp = "gloss"
     if inverted_or_runon:
-        if shak_locs >= 2:
+        if not matched and r.rule in ("headword", "none"):
+            r.cls = "unclear"
+            r.cues.append("dash-but-no-reading-matched")
+        elif shak_locs >= 2:
             r.cls = "phrase-gloss"
         elif matched:
             r.cls = "passage-note"

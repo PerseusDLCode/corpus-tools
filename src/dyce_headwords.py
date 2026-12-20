@@ -149,6 +149,11 @@ def flatten(entry: etree._Element) -> tuple[Flat, str]:
             space()
         if tag == "quote":
             kind = "quote"
+            cit = el.getparent()
+            b = cit.find(q("bibl")) if cit is not None and cit.tag == q("cit") else None
+            # a quotation whose bibl names no Shakespeare locator is a commentator's or editor's words
+            if b is not None and not find_locs(re.sub(r"\s+", " ", "".join(b.itertext()))):
+                kind = "quote-ed"
         elif tag == "hi" and el.get("rend") == "ital":
             kind = "ital"
         elif tag == "bibl":
@@ -446,6 +451,9 @@ def classify_entry(entry: etree._Element, globe: Globe, page: str) -> Result:
     for l in locs:
         l.start += oend
         l.end += oend
+    # a citation inside a commentator's quotation is the commentator's, not Dyce's
+    ed = [(a, b) for a, b, k in flat.spans if k == "quote-ed"]
+    locs = [l for l in locs if not any(a <= l.start < b for a, b in ed)]
     r.locs = locs
 
     # editors / other citations

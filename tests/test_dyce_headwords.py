@@ -174,3 +174,10 @@ def test_a_colon_gloss_before_a_dash_is_not_taken_for_an_inversion(tmp_path, sha
     r = run(tmp_path, shakespeare, '''<entryFree xml:id="g"><orth>lump</orth> a mass: <cit><quote>A far lump of moss,</quote>
         <bibl n="shak. cor 3.3">CORIOLANUS, iii. 3. 41.</bibl></cit> — a gloss after a dash</entryFree>''')["g"]
     assert r.cls == "word-gloss"
+
+
+def test_a_citation_inside_a_commentators_quotation_is_not_dyces(tmp_path, shakespeare):
+    r = run(tmp_path, shakespeare, '''<entryFree xml:id="advertise"><orth>advertise</orth> —<cit><quote>To one that can my part in him,</quote>
+        <bibl n="shak. mm 1.1.42"> MEASURE FOR MEASURE, i. 1. 42.</bibl></cit>
+        <cit><quote>as in MEASURE FOR MEASURE, i. 1. 30, he says the like</quote><bibl>(<author corresp="#malone">MALONE</author>)</bibl></cit></entryFree>''')["advertise"]
+    assert len({l.key() for l in r.locs}) == 1 and r.cls == "passage-note"

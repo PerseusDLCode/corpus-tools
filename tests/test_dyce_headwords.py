@@ -137,3 +137,40 @@ def test_bare_headword_is_a_word_gloss_not_a_phrase(tmp_path, shakespeare):
         <cit><quote></quote><bibl n="shak. wiv 1.1">THE MERRY WIVES OF WINDSOR, i. 1. 14.</bibl></cit></entryFree>''')
     r = rs["lump"]
     assert r.cls == "word-gloss" and "bare-headword" in r.cues
+
+
+def test_scene_opening_stage_direction_is_in_the_globe_index(tmp_path):
+    root = tmp_path / "shakespeare"
+    (root / "1h6").mkdir(parents=True)
+    (root / "1h6" / "shakespeare.1h6.globe.xml").write_text(
+        f'<TEI {NS}><text><body><div type="act" n="2"><div type="scene" n="5"><head>SCENE V</head>'
+        '<stage type="entrance"> Enter MORTIMER, brought in a chair, and <lb/>Gaolers.</stage>'
+        '<sp><speaker>Mor.</speaker><l><milestone unit="line" ed="Globe" n="1"/>Kind keepers of my weak decaying age,</l></sp>'
+        '</div></div></body></text></TEI>')
+    r = run(tmp_path, root, '''<entryFree xml:id="Mortimer1"><orth>Mortimer</orth><cit>
+        <quote>brought in a chair, and Gaolers,—Enter,</quote><bibl n="shak. 1h6 2.5.1">1 HENRY VI., ii. 5. 1.</bibl></cit></entryFree>''')["Mortimer1"]
+    assert r.lemma == "Enter Mortimer brought in a chair, and Gaolers"
+    assert (r.cls, r.status) == ("passage-note", "exact")
+
+
+def test_colon_inside_a_quoted_speech_before_the_dash(tmp_path):
+    root = tmp_path / "shakespeare"
+    globe_play(root / "1h4", "1h4", {(1, 3): [
+        "He will, forsooth, have all my prisoners;",
+        "Trembling even at the name of Mortimer. Wor.",
+        "I cannot blame him: was not he proclaim'd",
+        "By Richard that dead is the next of blood? North."]})
+    r = run(tmp_path, root, '''<entryFree xml:id="Mortimer."><orth>Mortimer.</orth> Wor. <cit>
+        <quote>I cannot blame him: was not he proclaim'd By Richard that dead is the next of blood?—Trembling even at the name of,</quote>
+        <bibl n="shak. 1h4 1.3.2">1 HENRY IV., i. 3. 2.</bibl></cit>
+        <cit><quote>Shakespeare owes to Holinshed his mistake [<hi rend="ital">Note.</hi> Malone and others have fallen into the same error] in supposing</quote>
+        <bibl><author corresp="#courtenay">Courtenay</author>'s <title>Comment.</title> vol. i. p. 92.</bibl></cit></entryFree>''')["Mortimer."]
+    assert r.lemma.startswith("Trembling even at the name of Mortimer Wor. I cannot blame him")
+    assert (r.cls, r.status, r.rule) == ("passage-note", "exact", "lead:inverted-colon")
+    assert {"commentators:courtenay", "bracket-in-commentator-quote", "bracketed-note-in-quote"} <= set(r.cues)
+
+
+def test_a_colon_gloss_before_a_dash_is_not_taken_for_an_inversion(tmp_path, shakespeare):
+    r = run(tmp_path, shakespeare, '''<entryFree xml:id="g"><orth>lump</orth> a mass: <cit><quote>A far lump of moss,</quote>
+        <bibl n="shak. cor 3.3">CORIOLANUS, iii. 3. 41.</bibl></cit> — a gloss after a dash</entryFree>''')["g"]
+    assert r.cls == "word-gloss"

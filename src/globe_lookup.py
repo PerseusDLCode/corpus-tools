@@ -3,7 +3,8 @@
 Reusable by anything that checks a printed Shakespeare citation against the Globe
 (``dyce_headwords``; the planned Dyce citation verification).
 
-Plays: the text from each ``milestone[@unit='line'][@ed='Globe']`` to the next one,
+Plays: unit 0 is whatever precedes the scene's first line (heading, stage directions);
+then the text from each ``milestone[@unit='line'][@ed='Globe']`` to the next one,
 within the scene it sits in. Poems: the text of each ``l[@n]``; sonnets are keyed by
 poem number. Notes are excluded. Files are parsed without DTD loading.
 """
@@ -93,6 +94,8 @@ def _load_play(path: Path, work: str) -> GlobeWork:
                 continue
             s = _int(scene.get("n"))
             def start(el):
+                if el is scene:
+                    return "0"     # the scene's opening: heading, setting, entrance direction
                 if el.tag == _q("milestone") and el.get("unit") == "line" and el.get("ed") == "Globe":
                     return el.get("n")
                 return None

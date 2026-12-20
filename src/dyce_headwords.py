@@ -405,12 +405,14 @@ def lemma_candidates(headword: str, rest: str, first_span: str | None, gloss_q: 
         if not m:
             return
         before, after = src[:m.start()], src[m.end():]
-        if ":" in before:
-            return
         before, after = clean_edge(before), clean_edge(after)
         if not after:
             return
-        out.append((f"{tag}:inverted", " ".join(x for x in (after, hw, before) if x)))
+        # A colon before the dash usually ends a gloss ("a decoy: quote—more"), but can be inside a
+        # quoted speech ("Wor. I cannot blame him: ... blood?—Trembling even at the name of").
+        # Keep it as a candidate under its own name; it only counts if the Globe confirms it.
+        kind = "inverted-colon" if ":" in before else "inverted"
+        out.append((f"{tag}:{kind}", " ".join(x for x in (after, hw, before) if x)))
 
     inversion(rest, "lead")
     if first_span:
@@ -462,6 +464,25 @@ def classify_entry(entry: etree._Element, globe: Globe, page: str) -> Result:
     if r.n_disagree:
         r.cues.append(f"bibl-n-disagrees:{r.n_disagree}")
     shak_bibls = [b for b in entry.iter(q("bibl")) if (b.get("n") or "").startswith("shak")]
+    # who is quoted: a <cit> whose bibl is not a Shakespeare citation is a commentator's or editor's words
+    names: list[str] = []
+    for c in entry.findall(q("cit")):
+        b = c.find(q("bibl"))
+        if b is None or (b.get("n") or "").startswith("shak"):
+            continue
+        for a in b.iter(q("author")):
+            nm = (a.get("corresp") or "").lstrip("#") or "".join(a.itertext()).strip().lower()
+            if nm and nm not in names:
+                names.append(nm)
+        quote = c.find(q("quote"))
+        qt = "".join(quote.itertext()) if quote is not None else ""
+        if "[" in qt:
+            if "bracket-in-commentator-quote" not in r.cues:
+                r.cues.append("bracket-in-commentator-quote")
+            if re.search(r"\[\s*Note\b", qt):
+                r.cues.append("bracketed-note-in-quote")
+    if names:
+        r.cues.append("commentators:" + ",".join(names))
 
     distinct = sorted({l.key() for l in locs}, key=str)
     after_orth = rest_all.strip()
@@ -597,7 +618,7 @@ def classify_entry(entry: etree._Element, globe: Globe, page: str) -> Result:
                     break
 
     def hypothesis(rule: str) -> str:
-        return "gloss" if rule == "quotation" else "inverted" if rule.endswith("inverted") else "run-on"
+        return "gloss" if rule == "quotation" else "inverted" if "inverted" in rule else "run-on"
 
     matched = False
     if chosen:

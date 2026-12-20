@@ -151,7 +151,8 @@ def write_report(path: Path, results: list[Result], *, stamp: str, pagecheck: li
           "(=i. 1. 42=; =SONNETS, liv. 5=; =VENUS AND ADONIS, 656=). The work comes from the printed title; "
           "=bibl/@n= is only compared.\n")
         w("2. For the first citation, take the text between the headword and the citation. Candidate lemmas, in this order: "
-          "(a) /inverted/: the dash is in the lead or in the italic/quote span that follows the headword; "
+          "(a) /inverted/: the dash is in the lead or in the italic/quote span that follows the headword (a colon before "
+          "the dash, as in a quoted speech, makes it =inverted-colon=, accepted only if the Globe confirms it); "
           "(b) /run-on/: headword + that text, when there is no dash and no colon; "
           "(c) /quotation/: the quotation that closes the lead (the P4 =<quote>=, an italic span, or the text after the "
           "last colon outside parentheses); (d) /headword/: if there is no quotation, the headword or its stem.\n")
@@ -186,6 +187,15 @@ def write_report(path: Path, results: list[Result], *, stamp: str, pagecheck: li
         w(f"- {gloss_quote_missing} word-glosses have a quotation that is not in the cited scene, so the check fell back to the "
           "headword. Many of these are glosses or editors' words the P4 tagged as =<quote>= (e.g. =palter=: /to shuffle, "
           "to equivocate .../); not yet read against the page.\n")
+        com = collections.Counter(c.split(":", 1)[1] for r in results for c in r.cues if c.startswith("commentators:"))
+        names = collections.Counter(nm for k, v in com.items() for nm in k.split(",") for _ in range(v))
+        n_com = sum(1 for r in results if any(c.startswith("commentators:") for c in r.cues))
+        n_br = sum(1 for r in results if "bracket-in-commentator-quote" in r.cues)
+        n_note = sum(1 for r in results if "bracketed-note-in-quote" in r.cues)
+        w(f"- Voices: {n_com} entries quote a named commentator or editor in a =<cit>= (most often "
+          + ", ".join(f"{k} {v}" for k, v in names.most_common(6)) + f"); in {n_br} of them the quotation has square "
+          f"brackets, and in {n_note} a bracketed /Note/, which is Dyce speaking inside the commentator's quotation "
+          "(cues =commentators:=, =bracket-in-commentator-quote=, =bracketed-note-in-quote=).\n")
         w("- Cue frequencies: " + ", ".join(f"=%s= %d" % kv for kv in cue_counts.most_common(14)) + ".\n\n")
         w("* Page images\n\n")
         w("The page images are the JP2s in =../dyce-witnesses= (300 ppi; the PDF's text layer is JBIG2 and "

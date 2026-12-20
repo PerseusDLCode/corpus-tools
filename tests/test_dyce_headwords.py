@@ -109,12 +109,15 @@ def test_no_globe_is_its_own_status(tmp_path, shakespeare):
     assert r.status == "no-globe"
 
 
-def test_page_start_and_end_follow_the_entry_boundary_convention(tmp_path, shakespeare):
+def test_page_ends_distinguish_a_straddle_from_a_trailing_pb(tmp_path, shakespeare):
     p = tmp_path / "d.xml"
-    p.write_text(f'<TEI {NS}><text><body><pb n="1.1"/><entryFree xml:id="a"><orth>a</orth> one <pb n="1.2"/></entryFree>'
-                 '<entryFree xml:id="b"><orth>b</orth> two</entryFree></body></text></TEI>')
+    p.write_text(f'<TEI {NS}><text><body><pb n="1.1"/>'
+                 '<entryFree xml:id="a"><orth>a</orth> one <pb n="1.2"/></entryFree>'              # trailing: ambiguous
+                 '<entryFree xml:id="b"><orth>b</orth> two <pb n="1.3"/> and on the next page</entryFree>'  # straddle
+                 '<entryFree xml:id="c"><orth>c</orth> three</entryFree></body></text></TEI>')
     rs = {r.id: r for r in D.analyze(p, shakespeare)}
-    assert (rs["a"].page_start, rs["a"].page_end, rs["b"].page_start) == ("1.1", "1.2", "1.2")
+    assert (rs["a"].page_start, rs["a"].page_end, rs["a"].page_end_max, rs["b"].page_start) == ("1.1", "1.1", "1.2", "1.2")
+    assert (rs["b"].page_end, rs["b"].page_end_max, rs["c"].page_start) == ("1.3", "1.3", "1.3")
 
 
 def test_match_text_exact_near_ellipsis():

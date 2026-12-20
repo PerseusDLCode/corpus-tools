@@ -6,9 +6,10 @@ that substitutes glyphs, so it is not used to read letters; page numbers and hea
 read by tesseract from the JP2s (``ocr_pages``), and the P4 is checked against them
 (``check_pagebreaks``).
 
-The P4 places a <pb> at an entry boundary, not at the true break: an entry that straddles a
-page carries the next page's <pb> at its end. So an entry's start page is the last <pb>
-before it, and its end page the last <pb> inside it.
+The P4 places a <pb> at the end of the entry in which the break falls, or just after the last
+entry of a page: the first entry after <pb n> begins on page n. A <pb> with nothing after it inside
+an entry is ambiguous (the entry ends on that page or the one before); one with text after it is a
+real straddle. See dyce_headwords.classify_entry (page_start, page_end, page_end_max).
 """
 from __future__ import annotations
 

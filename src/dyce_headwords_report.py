@@ -11,8 +11,8 @@ from dyce_headwords import Result
 from dyce_pages import STEM
 
 ENTRY_COLS = ["id", "headword", "class", "cues", "lemma", "rule", "location", "n_locations", "match_status", "distance",
-              "scene_status", "line_offset", "globe_text", "page_start", "page_end", "image_start", "image_end"]
-REVIEW_COLS = ["reason", "id", "headword", "class", "lemma", "location", "match_status", "line_offset", "page_start",
+              "scene_status", "line_offset", "globe_text", "page_start", "page_end", "page_end_max", "image_start", "image_end", "image_end_max"]
+REVIEW_COLS = ["reason", "id", "headword", "class", "lemma", "location", "match_status", "line_offset", "page_start", "page_end", "page_end_max",
                "image_start", "crop", "entry_text", "verdict", "notes"]
 
 
@@ -28,8 +28,9 @@ def entry_row(r: Result, pmap: dict[str, int]) -> dict:
         "match_status": r.status, "distance": "" if r.dist is None else r.dist, "scene_status": r.scene_status,
         "line_offset": "" if r.line_offset is None else r.line_offset,
         "globe_text": r.globe_text if (r.status in ("exact", "near") or r.scene_status) else "",
-        "page_start": r.page_start, "page_end": r.page_end,
+        "page_start": r.page_start, "page_end": r.page_end, "page_end_max": r.page_end_max,
         "image_start": image_name(pmap.get(r.page_start)), "image_end": image_name(pmap.get(r.page_end)),
+        "image_end_max": image_name(pmap.get(r.page_end_max)),
     }
 
 
@@ -87,7 +88,8 @@ def review_row(reason: str, r: Result, pmap: dict[str, int], crop: str = "") -> 
     e = entry_row(r, pmap)
     return {"reason": reason, "id": r.id, "headword": r.headword, "class": r.cls, "lemma": r.lemma, "location": e["location"],
             "match_status": r.status + (f"/{r.scene_status}-in-scene" if r.scene_status else ""),
-            "line_offset": e["line_offset"], "page_start": r.page_start, "image_start": e["image_start"], "crop": crop,
+            "line_offset": e["line_offset"], "page_start": r.page_start, "page_end": r.page_end, "page_end_max": r.page_end_max,
+            "image_start": e["image_start"], "crop": crop,
             "entry_text": r.text[:320], "verdict": "", "notes": ""}
 
 
@@ -209,8 +211,8 @@ def write_report(path: Path, results: list[Result], *, stamp: str, pagecheck: li
         n_note = sum(1 for r in results if "bracketed-note-in-quote" in r.cues)
         w(f"- Voices: {n_com} entries quote a named commentator or editor in a =<cit>= (most often "
           + ", ".join(f"{k} {v}" for k, v in names.most_common(6)) + f"); in {n_br} of them the quotation has square "
-          f"brackets, and in {n_note} a bracketed /Note/, an interpolation inside the commentator's quotation, by Dyce or by the 1904 adapter (not yet "
-          "attributed) "
+          f"brackets, and in {n_note} a bracketed /Note/, a bracketed insertion inside the commentator's quotation (unattributed: in =Mortimer.= the page "
+          "shows the commentator brackets his own remarks, so it is probably his) "
           "(cues =commentators:=, =bracket-in-commentator-quote=, =bracketed-note-in-quote=).\n")
         n_cam = sum(1 for r in results if "cambridge-reading" in r.cues)
         w(f"- {n_cam} entries mention /Cambridge/: the 1904 adapter's note that the Cambridge text reads differently from "
@@ -220,9 +222,13 @@ def write_report(path: Path, results: list[Result], *, stamp: str, pagecheck: li
         w("The page images are the JP2s in =../dyce-witnesses= (300 ppi; the PDF's text layer is JBIG2 and "
           "substitutes glyphs, so it is not used for letters). Each JP2 was read by tesseract; "
           "the printed page number and running head give the map =pagemap.tsv= from the P4's =<pb n=\"part.page\">= to "
-          "an image. The P4 puts a =<pb>= at an entry boundary, not at the break: an entry that straddles a page carries "
-          "the next page's =<pb>= at its end. =page_start= is the last =<pb>= before the entry and =page_end= the last "
-          "inside it. Check: the first headword after each =<pb>= should be on that image.\n\n")
+          "an image. The P4 puts a =<pb>= at the end of the entry in which the break falls, or just after the last entry "
+          "of a page, not at the break itself. So =page_start= (the last =<pb>= before the entry) is reliable: the first "
+          "entry after a =<pb>= begins on that page. A =<pb>= with text after it inside an entry is a real straddle; "
+          "one with nothing after it is ambiguous, because the entry ends on that page or on the one before (=Mortimer.= "
+          "ends at the foot of page 41 and carries =<pb n=\"2.42\">=). =page_end= is the last page certainly reached "
+          "(the last =<pb>= with text after it, else =page_start=); =page_end_max= is the P4's last =<pb>=. Where they "
+          "differ, look at both images. Check: the first headword after each =<pb>= should be on that image.\n\n")
         w(_table([[k, v] for k, v in sorted(page_counts.items())], ["verdict", "page breaks"]) + "\n\n")
         w("* The review sheet\n\n")
         w(f"=review.tsv= has {len(reviews)} rows: " + ", ".join(f"{k} {v}" for k, v in sorted(review_counts.items())) +

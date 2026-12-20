@@ -384,7 +384,8 @@ class Result:
     scene_status: str = ""
     line_offset: int | None = None
     page_start: str = ""
-    page_end: str = ""
+    page_end: str = ""          # last page the entry certainly reaches
+    page_end_max: str = ""      # the P4's last <pb> in the entry: the page it ends on, or the page after
     n_cit_editor: int = 0
     text: str = ""
     n_disagree: int = 0
@@ -442,8 +443,18 @@ def classify_entry(entry: etree._Element, globe: Globe, page: str) -> Result:
     hw = re.sub(r"[.,;:]+$", "", hw_raw)
     r = Result(id=xid, headword=hw_raw, text=text)
     r.page_start = page
-    pbs = [pb.get("n") for pb in entry.iter(q("pb"))]
-    r.page_end = pbs[-1] if pbs else page
+    # The P4 puts a <pb> at the end of the entry in which the break falls (or just after the last
+    # entry of the page), so a <pb> with no text after it inside the entry is ambiguous: the entry
+    # ends on that page, or on the one before. A <pb> with text after it is a real straddle.
+    xml = etree.tostring(entry, encoding="unicode")
+    pbs = re.findall(r'<pb\b[^>]*\bn="([^"]*)"', xml)
+    certain = page
+    for m in re.finditer(r'<pb\b[^>]*\bn="([^"]*)"[^>]*/>', xml):
+        after = re.sub(r"<[^>]+>", "", xml[m.end():])
+        if re.search(r"\w", after):
+            certain = m.group(1)
+    r.page_end = certain
+    r.page_end_max = pbs[-1] if pbs else page
     ostart = next((a for a, b, k in flat.spans if k == "orth"), 0)
     oend = next((b for a, b, k in flat.spans if k == "orth"), 0)
     rest_all = text[oend:]

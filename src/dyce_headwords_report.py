@@ -110,7 +110,7 @@ def write_report(path: Path, results: list[Result], *, stamp: str, pagecheck: li
     rows = [[c, by_cls[c]] + [cross.get((c, k), 0) for k in cols] for c in classes]
     rows.append(["total", n] + [sum(cross.get((c, k), 0) for c in classes) for k in cols])
 
-    # offsets: how far Dyce's line numbers are from the Globe's, by work
+    # offsets: how far the printed (Cambridge-numbered) lines are from the Globe's, by work
     off: dict[str, list[int]] = collections.defaultdict(list)
     for r in results:
         if r.locs and r.line_offset is not None and (r.status in ("exact", "near") or r.scene_status):
@@ -168,15 +168,30 @@ def write_report(path: Path, results: list[Result], *, stamp: str, pagecheck: li
         w("Which reading matched, by class (=rule=: =lead:= text before the citation, =span:= the italic/quote span after the headword):\n\n")
         rc = sorted(rule_counts.items())
         w(_table([[c, ru, k] for (c, ru), k in rc], ["class", "rule", "entries"]) + "\n\n")
-        w("* Dyce's line numbers are not the Globe's\n\n")
-        w("Of the entries whose words were found, many are found at a different line in the same scene. The signed "
-          "offset (Globe line minus Dyce's line) is by work below; the work is the printed title of the first citation.\n\n")
+        w("* The citations are in Cambridge numbering, not the Globe's\n\n")
+        w("The title page reads /Adapted for reference to the Cambridge Text/, and the Prefatory Note (image 0011) says: "
+          "Dyce's references to Shakespeare were only to volume and page of his own edition; /references to the particular "
+          "play, with act, scene, and line (Cambridge numbering), or the particular poem, with title and line, have been "
+          "substituted/; /references to the Cambridge text have been inserted when the word defined, as given in that text, "
+          "varies from Dyce's text/; and where Dyce referred to his notes for an explanation, /the information in the notes "
+          "has been transferred to the Glossary/. So the act, scene and line numbers are the 1904 adapter's, in the Cambridge "
+          "edition's numbering, and the Globe's differs from it. The signed offset (Globe line minus the printed line) is by "
+          "work below; the work is the printed title of the first citation.\n\n")
         w(_table(orows, ["work", "found", "within ±2", "median offset", "min", "max"]) + "\n\n")
+        pv = {True: [0, 0], False: [0, 0]}
+        for r in results:
+            if r.prose is not None and r.line_offset is not None and (r.status in ("exact", "near") or r.scene_status):
+                pv[r.prose][1] += 1
+                pv[r.prose][0] += abs(r.line_offset) <= 2
+        w("Where the words are found, by whether the Globe line is verse or prose:\n\n")
+        w(_table([[("prose" if k else "verse"), t, f"{100 * n / t:.0f}%" if t else "-"] for k, (n, t) in sorted(pv.items(), reverse=True)],
+                 ["Globe line", "found", "within ±2 of the printed line"]) + "\n\n")
         w("Large minima and maxima include coincidences (a short quotation found at some other place in the scene); "
-          "the medians and the share within ±2 are the signal. The works with the poorest agreement (=wiv=, =tn=, "
-          "=ado=, =lll=, =aww=) are, I suspect, those with much prose, where Dyce's edition and the Globe break lines "
-          "differently; I have not tested that. The ±2 window is too strict for checking Dyce's citations against "
-          "the Globe: the scene is the safe unit, and the offset is recorded for =p4/dyce-verification=.\n\n")
+          "the medians and the share within ±2 are the signal. Verse lines mostly agree and prose lines often do not, and "
+          "the works that agree worst are the prose-heavy ones: this fits two systems that count prose by their own printed "
+          "lines. Not every offset is explained by that (verse also drifts, and the Cambridge-to-Globe correspondence has "
+          "not been established here). The ±2 window is too strict for checking the printed citations against the Globe: "
+          "the scene is the safe unit, and the offset is recorded for =p4/dyce-verification=.\n\n")
         w("* What the failures have in common\n\n")
         w(f"- {len(tnf)} entries have a reading whose words are not in the cited scene at all (=not-found-in-scene= in =review.tsv=).\n")
         if nowork:
@@ -194,8 +209,12 @@ def write_report(path: Path, results: list[Result], *, stamp: str, pagecheck: li
         n_note = sum(1 for r in results if "bracketed-note-in-quote" in r.cues)
         w(f"- Voices: {n_com} entries quote a named commentator or editor in a =<cit>= (most often "
           + ", ".join(f"{k} {v}" for k, v in names.most_common(6)) + f"); in {n_br} of them the quotation has square "
-          f"brackets, and in {n_note} a bracketed /Note/, which is Dyce speaking inside the commentator's quotation "
+          f"brackets, and in {n_note} a bracketed /Note/, an interpolation inside the commentator's quotation, by Dyce or by the 1904 adapter (not yet "
+          "attributed) "
           "(cues =commentators:=, =bracket-in-commentator-quote=, =bracketed-note-in-quote=).\n")
+        n_cam = sum(1 for r in results if "cambridge-reading" in r.cues)
+        w(f"- {n_cam} entries mention /Cambridge/: the 1904 adapter's note that the Cambridge text reads differently from "
+          "Dyce's. A word that differs from the Globe in those entries is a variant the page already records, not an error.\n")
         w("- Cue frequencies: " + ", ".join(f"=%s= %d" % kv for kv in cue_counts.most_common(14)) + ".\n\n")
         w("* Page images\n\n")
         w("The page images are the JP2s in =../dyce-witnesses= (300 ppi; the PDF's text layer is JBIG2 and "

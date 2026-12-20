@@ -36,6 +36,7 @@ class Unit:
     n: int
     label: str
     text: str
+    prose: bool = False        # the line milestone sits in a <p>, not an <l>
 
 
 @dataclass
@@ -100,10 +101,12 @@ def _load_play(path: Path, work: str) -> GlobeWork:
                     return el.get("n")
                 return None
             units = []
-            for lab, text in _text_runs(scene, start):
+            marks = [m for m in scene.iter(_q("milestone")) if m.get("unit") == "line" and m.get("ed") == "Globe"]
+            for k, (lab, text) in enumerate(_text_runs(scene, start)):
                 n = _int(lab)
                 if n is not None:
-                    units.append(Unit(n, lab, text))
+                    par = marks[k - 1].getparent() if 0 < k <= len(marks) else None
+                    units.append(Unit(n, lab, text, prose=par is not None and par.tag == _q("p")))
             gw.sections[(a, s)] = units
     return gw
 

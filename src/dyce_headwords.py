@@ -388,6 +388,7 @@ class Result:
     n_cit_editor: int = 0
     text: str = ""
     n_disagree: int = 0
+    prose: bool | None = None      # the Globe line the words were found at is prose (True) or verse (False)
 
 
 DASH = re.compile(r"\s*(?:—|–|--|―|\s-\s)\s*")
@@ -491,6 +492,9 @@ def classify_entry(entry: etree._Element, globe: Globe, page: str) -> Result:
                 r.cues.append("bracketed-note-in-quote")
     if names:
         r.cues.append("commentators:" + ",".join(names))
+    # The 1904 adapter inserts "(close, Cambridge)" where the Cambridge text differs from Dyce's
+    if re.search(r"\bCambridge\b", text):
+        r.cues.append("cambridge-reading")
 
     distinct = sorted({l.key() for l in locs}, key=str)
     after_orth = rest_all.strip()
@@ -633,12 +637,14 @@ def classify_entry(entry: etree._Element, globe: Globe, page: str) -> Result:
         rule, lem, m = chosen
         r.rule, r.lemma, r.status, r.dist, r.globe_text = rule, lem, m.status, m.dist, m.text
         r.line_offset = (m.line - first.line) if (m.line is not None and first.line is not None) else None
+        r.prose = next((u.prose for u in units if u.n == m.line), None) if gw.kind == "play" else None
         hyp, matched = hypothesis(rule), True
     elif scene_hit:
         rule, lem, m = scene_hit
         r.rule, r.lemma, r.status = rule, lem, "not-found"
         r.scene_status, r.dist, r.globe_text = m.status, m.dist, m.text
         r.line_offset = (m.line - first.line) if m.line is not None else None
+        r.prose = next((u.prose for u in units if u.n == m.line), None) if gw.kind == "play" else None
         r.cues.append(f"found-in-scene-{m.status}:offset{r.line_offset:+d}" if r.line_offset is not None else "found-in-scene")
         hyp, matched = hypothesis(rule), True
     else:
